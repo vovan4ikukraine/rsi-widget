@@ -245,7 +245,12 @@ class _CreateAlertScreenState extends State<CreateAlertScreen> {
           : Form(
               key: _formKey,
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  16,
+                  16,
+                  16 + MediaQuery.paddingOf(context).bottom,
+                ),
                 children: [
                   // Indicator selector
                   if (_appState != null)

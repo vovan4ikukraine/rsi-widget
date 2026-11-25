@@ -1904,9 +1904,15 @@ class _WatchlistScreenState extends State<WatchlistScreen>
         builder: (context, constraints) {
           final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
           final hasKeyboard = keyboardHeight > 0;
+          // Outer scroll would otherwise consume this inset and place it after
+          // the tall column, leaving the list viewport under the nav bar.
+          final bottomInset = hasKeyboard
+              ? 0.0
+              : MediaQuery.viewPaddingOf(context).bottom;
           
           return SingleChildScrollView(
             controller: _settingsScrollController,
+            padding: EdgeInsets.zero,
             child: Column(
               children: [
                 // Indicator selector (always at top, fixed)
@@ -2159,7 +2165,7 @@ class _WatchlistScreenState extends State<WatchlistScreen>
                         ? MediaQuery.of(context).size.height - keyboardHeight - 200
                         : constraints.maxHeight - 200,
                   ),
-                  child: _buildWatchlistList(loc),
+                  child: _buildWatchlistList(loc, bottomInset),
                 ),
                 
                 // Add padding at bottom when keyboard is open
@@ -2172,7 +2178,7 @@ class _WatchlistScreenState extends State<WatchlistScreen>
     );
   }
 
-  Widget _buildWatchlistList(AppLocalizations loc) {
+  Widget _buildWatchlistList(AppLocalizations loc, double bottomInset) {
     if (_isLoading && _watchlistItems.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -2211,7 +2217,7 @@ class _WatchlistScreenState extends State<WatchlistScreen>
               return ListView.builder(
                 key: ValueKey(
                     'watchlist_${_watchlistItems.length}'), // Key for forced update
-                padding: const EdgeInsets.only(top: 8, bottom: 16),
+                padding: EdgeInsets.only(top: 8, bottom: 16 + bottomInset),
                 itemCount: _watchlistItems.length + 1, // +1 for counter
                 itemBuilder: (context, index) {
                   // First item is the counter

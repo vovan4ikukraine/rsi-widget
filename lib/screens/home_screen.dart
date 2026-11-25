@@ -913,9 +913,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 behavior: HitTestBehavior.opaque,
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 14,
+                  padding: EdgeInsets.fromLTRB(
+                    8,
+                    14,
+                    8,
+                    14 + MediaQuery.paddingOf(context).bottom,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
