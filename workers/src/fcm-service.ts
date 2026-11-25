@@ -12,12 +12,26 @@ export interface FcmV1Message {
             priority: 'normal' | 'high';
             collapse_key?: string;
             ttl?: string; // Time to live (e.g., "1800s" for 30 minutes)
+            notification?: {
+                channel_id: string;
+                sound?: string;
+                default_sound?: boolean;
+            };
         };
         apns?: {
             headers: {
                 'apns-priority': string;
                 'apns-collapse-id'?: string;
                 'apns-expiration'?: string; // Unix timestamp in seconds
+            };
+            payload?: {
+                aps: {
+                    alert: {
+                        title: string;
+                        body: string;
+                    };
+                    sound: string;
+                };
             };
         };
     };
@@ -323,12 +337,26 @@ export class FcmService {
                     priority: 'high',
                     collapse_key: collapseKey,
                     ttl: `${ttlSeconds}s`, // Android: duration string (e.g., "900s")
+                    notification: {
+                        channel_id: 'rsi_alerts',
+                        sound: 'default',
+                        default_sound: true,
+                    },
                 },
                 apns: {
                     headers: {
                         'apns-priority': '10',
                         'apns-collapse-id': collapseKey,
                         'apns-expiration': expirationTimestamp.toString(), // iOS: Unix timestamp
+                    },
+                    payload: {
+                        aps: {
+                            alert: {
+                                title: title,
+                                body: body,
+                            },
+                            sound: 'default',
+                        },
                     },
                 },
             }

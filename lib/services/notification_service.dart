@@ -46,6 +46,25 @@ class NotificationService {
         onDidReceiveNotificationResponse: _onNotificationTapped,
       );
 
+      // Channel must exist before a background FCM message arrives.
+      // Android 8+ drops notifications whose channel_id was never created,
+      // and sound/importance are fixed at creation time.
+      if (Platform.isAndroid) {
+        final androidPlugin =
+            _notifications.resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>();
+        await androidPlugin?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            'rsi_alerts',
+            'RSI Alerts',
+            description: 'Notifications about RSI level crossings',
+            importance: Importance.high,
+            playSound: true,
+            enableVibration: true,
+          ),
+        );
+      }
+
       // Don't request permissions automatically on initialization
       // Permissions will be requested only when really needed
       // if (Platform.isAndroid) {
@@ -405,7 +424,6 @@ class NotificationService {
         presentAlert: true,
         presentBadge: true,
         presentSound: soundEnabled,
-        sound: 'default',
       );
 
       final details = NotificationDetails(
@@ -480,7 +498,6 @@ class NotificationService {
         presentAlert: true,
         presentBadge: true,
         presentSound: soundEnabled,
-        sound: 'default',
       );
 
       final details = NotificationDetails(
@@ -542,7 +559,6 @@ class NotificationService {
         presentAlert: true,
         presentBadge: true,
         presentSound: soundEnabled,
-        sound: 'default',
       );
 
       final details = NotificationDetails(
