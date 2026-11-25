@@ -14,6 +14,7 @@ import '../services/alert_sync_service.dart';
 import '../services/error_service.dart';
 import '../state/app_state.dart';
 import '../widgets/indicator_selector.dart';
+import '../widgets/timeframe_dropdown.dart';
 import '../widgets/wpr_level_input_formatter.dart';
 import '../utils/context_extensions.dart';
 import '../utils/snackbar_helper.dart';
@@ -2624,9 +2625,8 @@ class _WatchlistScreenState extends State<WatchlistScreen>
                       style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                     const SizedBox(height: 4),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(_massAlertTimeframe),
-                      initialValue: _massAlertTimeframe,
+                    TimeframeDropdown(
+                      value: _massAlertTimeframe,
                       decoration: const InputDecoration(
                         border: OutlineInputBorder(),
                         isDense: true,
@@ -2635,16 +2635,8 @@ class _WatchlistScreenState extends State<WatchlistScreen>
                           vertical: 8,
                         ),
                       ),
-                      items: const [
-                        DropdownMenuItem(value: '1m', child: Text('1m')),
-                        DropdownMenuItem(value: '5m', child: Text('5m')),
-                        DropdownMenuItem(value: '15m', child: Text('15m')),
-                        DropdownMenuItem(value: '1h', child: Text('1h')),
-                        DropdownMenuItem(value: '4h', child: Text('4h')),
-                        DropdownMenuItem(value: '1d', child: Text('1d')),
-                      ],
                       onChanged: (value) async {
-                        if (value != null && value != _massAlertTimeframe) {
+                        if (value != _massAlertTimeframe) {
                           debugPrint('Mass alert timeframe changed from $_massAlertTimeframe to $value, enabled: $_massAlertEnabled');
                           setState(() {
                             _massAlertTimeframe = value;

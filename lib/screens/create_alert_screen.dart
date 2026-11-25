@@ -10,6 +10,7 @@ import '../services/error_service.dart';
 import '../localization/app_localizations.dart';
 import '../state/app_state.dart';
 import '../widgets/indicator_selector.dart';
+import '../widgets/timeframe_dropdown.dart';
 import '../widgets/wpr_level_input_formatter.dart';
 import '../utils/context_extensions.dart';
 import '../utils/snackbar_helper.dart';
@@ -61,6 +62,10 @@ class _CreateAlertScreenState extends State<CreateAlertScreen> {
   bool _alertOnClose = false;
   bool _isLoading = false;
   bool _isSearchingSymbols = false;
+  bool _symbolPickerArmed = false;
+  bool _suppressSymbolOptions = false;
+  FocusNode? _symbolAutocompleteFocusNode;
+  TextEditingController? _symbolFieldController;
   late final SymbolSearchService _symbolSearchService;
   late final IAlertRepository _alertRepository;
   List<SymbolInfo> _popularSymbols = [];
@@ -150,8 +155,50 @@ class _CreateAlertScreenState extends State<CreateAlertScreen> {
     }
   }
 
+  void _bindSymbolAutocompleteFocus(FocusNode focusNode) {
+    if (_symbolAutocompleteFocusNode == focusNode) return;
+    _symbolAutocompleteFocusNode
+        ?.removeListener(_onSymbolAutocompleteFocusChanged);
+    _symbolAutocompleteFocusNode = focusNode;
+    focusNode.addListener(_onSymbolAutocompleteFocusChanged);
+  }
+
+  void _onSymbolAutocompleteFocusChanged() {
+    final node = _symbolAutocompleteFocusNode;
+    if (node == null || !node.hasFocus) {
+      _symbolPickerArmed = false;
+      return;
+    }
+    if (_symbolPickerArmed) return;
+    // Pointer-down on the field runs after focus in the same event.
+    // Wait until that handler can arm the picker before rejecting focus.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!node.hasFocus || _symbolPickerArmed) return;
+      node.unfocus();
+    });
+  }
+
+  void _openSymbolPicker() {
+    _symbolPickerArmed = true;
+    final controller = _symbolFieldController;
+    if (controller == null) return;
+    final value = controller.value;
+    // RawAutocomplete reloads options only when the text changes, and it
+    // ignores a composing-only update. A temporary character forces that
+    // reload; the original value is restored before the next frame.
+    _suppressSymbolOptions = true;
+    controller.value = TextEditingValue(
+      text: '${value.text}\u200b',
+      selection: TextSelection.collapsed(offset: value.text.length + 1),
+    );
+    _suppressSymbolOptions = false;
+    controller.value = value;
+  }
+
   @override
   void dispose() {
+    _symbolAutocompleteFocusNode
+        ?.removeListener(_onSymbolAutocompleteFocusChanged);
     _symbolController.dispose();
     _descriptionController.dispose();
     _indicatorPeriodController.dispose();
@@ -241,7 +288,11 @@ class _CreateAlertScreenState extends State<CreateAlertScreen> {
             ),
             const SizedBox(height: 16),
             Autocomplete<SymbolInfo>(
-              optionsBuilder: (TextEditingValue textEditingValue) async {
+              optionsBuilder: (TextEditingValue textEditingValue) {
+                if (!_symbolPickerArmed || _suppressSymbolOptions) {
+                  return const Iterable<SymbolInfo>.empty();
+                }
+                return () async {
                 final query = textEditingValue.text.trim();
 
                 if (widget.alert != null &&
@@ -317,6 +368,7 @@ class _CreateAlertScreenState extends State<CreateAlertScreen> {
                   }
                   return const Iterable<SymbolInfo>.empty();
                 }
+                }();
               },
               displayStringForOption: (SymbolInfo option) =>
                   '${option.symbol} - ${option.name}',
@@ -336,6 +388,9 @@ class _CreateAlertScreenState extends State<CreateAlertScreen> {
                   });
                 }
 
+                _symbolFieldController = textEditingController;
+                _bindSymbolAutocompleteFocus(focusNode);
+
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -344,37 +399,39 @@ class _CreateAlertScreenState extends State<CreateAlertScreen> {
                       style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                     const SizedBox(height: 4),
-                    TextFormField(
-                      controller: textEditingController,
-                      focusNode: focusNode,
-                      decoration: InputDecoration(
-                        hintText: loc.t('home_symbol_hint'),
-                        border: const OutlineInputBorder(),
-                        prefixIcon: const Icon(Icons.trending_up),
-                        suffixIcon: _isSearchingSymbols
-                            ? const Padding(
-                                padding: EdgeInsets.all(12.0),
-                                child: SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                ),
-                              )
-                            : null,
-                      ),
-                      onChanged: (value) {
-                        if (mounted) {
+                    Listener(
+                      onPointerDown: (_) => _openSymbolPicker(),
+                      child: TextFormField(
+                        controller: textEditingController,
+                        focusNode: focusNode,
+                        decoration: InputDecoration(
+                          hintText: loc.t('home_symbol_hint'),
+                          border: const OutlineInputBorder(),
+                          prefixIcon: const Icon(Icons.trending_up),
+                          suffixIcon: _isSearchingSymbols
+                              ? const Padding(
+                                  padding: EdgeInsets.all(12.0),
+                                  child: SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  ),
+                                )
+                              : null,
+                        ),
+                        onChanged: (value) {
+                          if (!mounted || value.contains('\u200b')) return;
                           _symbolController.text = value;
-                        }
-                      },
-                      validator: (value) {
-                        if (value == null ||
-                            value.isEmpty ||
-                            value.trim().isEmpty) {
-                          return loc.t('create_alert_symbol_error');
-                        }
-                        return null;
-                      },
+                        },
+                        validator: (value) {
+                          if (value == null ||
+                              value.isEmpty ||
+                              value.trim().isEmpty) {
+                            return loc.t('create_alert_symbol_error');
+                          }
+                          return null;
+                        },
+                      ),
                     ),
                   ],
                 );
@@ -387,6 +444,9 @@ class _CreateAlertScreenState extends State<CreateAlertScreen> {
               optionsViewBuilder: (BuildContext context,
                   AutocompleteOnSelected<SymbolInfo> onSelected,
                   Iterable<SymbolInfo> options) {
+                if (!_symbolPickerArmed) {
+                  return const SizedBox.shrink();
+                }
                 if (options.isEmpty) {
                   return Align(
                     alignment: Alignment.topLeft,
@@ -511,29 +571,18 @@ class _CreateAlertScreenState extends State<CreateAlertScreen> {
                   style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
                 const SizedBox(height: 4),
-                DropdownButtonFormField<String>(
-                  key: ValueKey(_selectedTimeframe),
-                  initialValue: _selectedTimeframe,
+                TimeframeDropdown(
+                  value: _selectedTimeframe,
                   decoration: const InputDecoration(
                     border: OutlineInputBorder(),
                     prefixIcon: Icon(Icons.schedule),
                   ),
-              items: const [
-                DropdownMenuItem(value: '1m', child: Text('1m')),
-                DropdownMenuItem(value: '5m', child: Text('5m')),
-                DropdownMenuItem(value: '15m', child: Text('15m')),
-                DropdownMenuItem(value: '1h', child: Text('1h')),
-                DropdownMenuItem(value: '4h', child: Text('4h')),
-                DropdownMenuItem(value: '1d', child: Text('1d')),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() {
-                    _selectedTimeframe = value;
-                  });
-                }
-              },
-            ),
+                  onChanged: (value) {
+                    setState(() {
+                      _selectedTimeframe = value;
+                    });
+                  },
+                ),
           ],
         ),
         const SizedBox(height: 16),
@@ -639,9 +688,7 @@ class _CreateAlertScreenState extends State<CreateAlertScreen> {
                           onChanged: (value) {
                             final dPeriod = int.tryParse(value);
                             if (dPeriod != null && dPeriod >= 1 && dPeriod <= 100) {
-                              setState(() {
-                                _stochDPeriod = dPeriod;
-                              });
+                              _stochDPeriod = dPeriod;
                             }
                           },
                         ),
@@ -729,13 +776,11 @@ class _CreateAlertScreenState extends State<CreateAlertScreen> {
                       if (value.isEmpty) return;
                       final lower = int.tryParse(value)?.toDouble();
                       if (lower != null) {
-                        setState(() {
-                          if (_levels.isEmpty) {
-                            _levels.add(lower);
-                          } else {
-                            _levels[0] = lower;
-                          }
-                        });
+                        if (_levels.isEmpty) {
+                          _levels.add(lower);
+                        } else {
+                          _levels[0] = lower;
+                        }
                       }
                     },
                   ),
@@ -804,17 +849,11 @@ class _CreateAlertScreenState extends State<CreateAlertScreen> {
                       if (value.isEmpty) return;
                       final upper = int.tryParse(value)?.toDouble();
                       if (upper != null) {
-                        setState(() {
-                          if (_levels.length < 2) {
-                            if (_levels.isEmpty) {
-                              _levels.add(upper);
-                            } else {
-                              _levels.add(upper);
-                            }
-                          } else {
-                            _levels[1] = upper;
-                          }
-                        });
+                        if (_levels.length < 2) {
+                          _levels.add(upper);
+                        } else {
+                          _levels[1] = upper;
+                        }
                       }
                     },
                   ),
