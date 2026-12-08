@@ -22,6 +22,20 @@ export interface Env {
 
 const app = new Hono<{ Bindings: Env }>();
 
+const DEFAULT_WATCHLIST_LIMIT = 30;
+const ELEVATED_WATCHLIST_LIMIT = 100;
+const ELEVATED_WATCHLIST_USER_IDS = new Set([
+    'nYZ29LcfEoMwEhG7bUQv8ohKQyN2',
+    'T6veN0rMlIUD7HELRojHDY1DGAN2',
+    'q7AKOCRuseZ7QVPKCFn5jPL1sdD3',
+]);
+
+function watchlistLimitFor(userId: string): number {
+    return ELEVATED_WATCHLIST_USER_IDS.has(userId)
+        ? ELEVATED_WATCHLIST_LIMIT
+        : DEFAULT_WATCHLIST_LIMIT;
+}
+
 async function ensureTables(db: D1Database, env?: any) {
     await db.prepare(`
       CREATE TABLE IF NOT EXISTS device (
@@ -1346,9 +1360,10 @@ async function cleanupInactiveAnonymousUsers(db: D1Database, env: Env): Promise<
                 return c.json({ error: 'Symbols must be an array' }, 400);
             }
 
-            // Limit watchlist size (max 30 symbols to prevent DoS)
-            if (symbols.length > 30) {
-                return c.json({ error: 'Watchlist limit exceeded: maximum 30 symbols per user' }, 400);
+            // 100 for allowlisted accounts, 30 for everyone else
+            const watchlistLimit = watchlistLimitFor(String(userId));
+            if (symbols.length > watchlistLimit) {
+                return c.json({ error: `Watchlist limit exceeded: maximum ${watchlistLimit} symbols per user` }, 400);
             }
 
             // Validate each symbol

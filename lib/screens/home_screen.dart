@@ -17,6 +17,7 @@ import '../services/symbol_search_service.dart';
 import '../services/alert_sync_service.dart';
 import '../services/data_sync_service.dart';
 import '../services/auth_service.dart';
+import '../services/user_service.dart';
 import '../services/error_service.dart';
 import '../services/notification_service.dart';
 import '../state/app_state.dart';
@@ -1941,11 +1942,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _addToWatchlist(String symbol) async {
     final loc = context.loc;
 
-    // Check watchlist limit
+    // Check watchlist limit (100 for allowlisted accounts, 30 for everyone else)
+    final watchlistLimit =
+        AppConstants.watchlistLimitFor(UserService.currentUserId);
     final allExistingItems = await _watchlistRepository.getAll();
-    if (allExistingItems.length >= AppConstants.maxWatchlistItems) {
+    if (allExistingItems.length >= watchlistLimit) {
       if (mounted) {
-        SnackBarHelper.showInfo(context, loc.t('home_watchlist_limit_reached'));
+        SnackBarHelper.showInfo(
+          context,
+          loc.t(
+            'home_watchlist_limit_reached',
+            params: {'limit': '$watchlistLimit'},
+          ),
+        );
       }
       return;
     }

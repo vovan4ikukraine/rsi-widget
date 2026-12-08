@@ -10,6 +10,7 @@ import '../widgets/indicator_chart.dart';
 import '../localization/app_localizations.dart';
 import '../services/data_sync_service.dart';
 import '../services/auth_service.dart';
+import '../services/user_service.dart';
 import '../services/alert_sync_service.dart';
 import '../services/error_service.dart';
 import '../state/app_state.dart';
@@ -2227,7 +2228,7 @@ class _WatchlistScreenState extends State<WatchlistScreen>
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          '${_watchlistItems.length}/30',
+                          '${_watchlistItems.length}/${AppConstants.watchlistLimitFor(UserService.currentUserId)}',
                           style: TextStyle(
                             fontSize: 12,
                             color: Colors.grey[600],
