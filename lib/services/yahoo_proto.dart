@@ -143,40 +143,20 @@ class YahooProtoSource {
       // Support two formats:
       // 1. Array of objects: [{timestamp, open, high, low, close, volume}, ...]
       // 2. Array of arrays: [[ts, open, high, low, close, volume], ...]
-      final candles = data.map((e) {
-        if (e is Map<String, dynamic>) {
-          // Object format
-          final timestamp = e['timestamp'];
-          final open = e['open'];
-          final high = e['high'];
-          final low = e['low'];
-          final close = e['close'];
-          final volume = e['volume'];
-
-          return CandleData(
-            timestamp: timestamp is num ? timestamp.toInt() : 0,
-            open: open is num ? open.toDouble() : 0.0,
-            high: high is num ? high.toDouble() : 0.0,
-            low: low is num ? low.toDouble() : 0.0,
-            close: close is num ? close.toDouble() : 0.0,
-            volume: volume is num ? volume.toDouble() : 0.0,
-          );
-        } else if (e is List) {
-          // Array format (backward compatibility)
-          final list = e.cast<num>();
-          return CandleData(
-            timestamp: list[0].toInt(),
-            open: list[1].toDouble(),
-            high: list[2].toDouble(),
-            low: list[3].toDouble(),
-            close: list[4].toDouble(),
-            volume: list.length > 5 ? list[5].toDouble() : 0.0,
-          );
-        } else {
-          throw YahooException(
-              'Invalid candle element format: expected object or array, got ${e.runtimeType}');
+      final candles = <CandleData>[];
+      var dropped = 0;
+      for (final element in data) {
+        final candle = candleFromPayload(element);
+        if (candle == null) {
+          dropped++;
+          continue;
         }
-      }).toList();
+        candles.add(candle);
+      }
+      if (dropped > 0) {
+        debugPrint(
+            'YahooProto: skipped $dropped candles with invalid open/close for $symbol $timeframe');
+      }
 
       // Save to client-side cache for future requests
       if (candles.isNotEmpty) {
@@ -339,6 +319,56 @@ class YahooProtoSource {
   void dispose() {
     _client.close();
   }
+}
+
+bool _usablePrice(dynamic value) {
+  if (value is! num) return false;
+  final price = value.toDouble();
+  return price.isFinite && price > 0;
+}
+
+/// One candle from a Yahoo payload element.
+/// Missing, non-numeric, or non-positive open/close returns null instead of 0.0.
+CandleData? candleFromPayload(dynamic element) {
+  if (element is Map) {
+    final timestamp = element['timestamp'];
+    final open = element['open'];
+    final high = element['high'];
+    final low = element['low'];
+    final close = element['close'];
+    final volume = element['volume'];
+    if (timestamp is! num || !_usablePrice(open) || !_usablePrice(close)) {
+      return null;
+    }
+    return CandleData(
+      timestamp: timestamp.toInt(),
+      open: (open as num).toDouble(),
+      high: high is num && high.toDouble().isFinite ? high.toDouble() : 0.0,
+      low: low is num && low.toDouble().isFinite ? low.toDouble() : 0.0,
+      close: (close as num).toDouble(),
+      volume: volume is num && volume.toDouble().isFinite ? volume.toDouble() : 0.0,
+    );
+  }
+  if (element is List && element.length >= 5) {
+    final timestamp = element[0];
+    final open = element[1];
+    final high = element[2];
+    final low = element[3];
+    final close = element[4];
+    final volume = element.length > 5 ? element[5] : 0;
+    if (timestamp is! num || !_usablePrice(open) || !_usablePrice(close)) {
+      return null;
+    }
+    return CandleData(
+      timestamp: timestamp.toInt(),
+      open: (open as num).toDouble(),
+      high: high is num && high.toDouble().isFinite ? high.toDouble() : 0.0,
+      low: low is num && low.toDouble().isFinite ? low.toDouble() : 0.0,
+      close: (close as num).toDouble(),
+      volume: volume is num && volume.toDouble().isFinite ? volume.toDouble() : 0.0,
+    );
+  }
+  return null;
 }
 
 /// Candle data

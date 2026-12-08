@@ -229,52 +229,77 @@ export class FcmService {
     }
 
     /**
+     * Drop the cached OAuth token so the next request mints a new one.
+     * A 401 must not retry with the same KV entry.
+     */
+    private async invalidateAccessToken(): Promise<void> {
+        this.accessToken = null;
+        this.tokenExpiry = 0;
+        if (this.kv) {
+            try {
+                await this.kv.delete('fcm_access_token');
+            } catch (error) {
+                console.warn('Failed to delete cached FCM access token:', error);
+            }
+        }
+    }
+
+    /**
      * Send alert via FCM V1 API
-     * Only sends if notification is recent (not older than maxAgeMinutes)
+     * Only sends if notification is recent (not older than maxAgeMinutes).
+     * timestamp is the detection time, not the candle open time.
      */
     async sendAlert(trigger: any, maxAgeMinutes: number = 30): Promise<void> {
         try {
-            // Check if notification is still relevant (not too old)
             const now = Date.now();
             const triggerAge = now - trigger.timestamp;
             const maxAgeMs = maxAgeMinutes * 60 * 1000;
 
             if (triggerAge > maxAgeMs) {
-                console.log(`Skipping stale notification for rule ${trigger.ruleId}: age=${Math.round(triggerAge / 1000)}s (max=${maxAgeMinutes * 60}s)`);
+                console.log(`FCM delivery skipped for rule ${trigger.ruleId}: stale age=${Math.round(triggerAge / 1000)}s (max=${maxAgeMinutes * 60}s)`);
                 return;
             }
 
-            // Get user FCM tokens
             const tokens = await this.getUserFcmTokens(trigger.userId, this.db);
 
             if (tokens.length === 0) {
-                console.log(`No FCM tokens found for user ${trigger.userId}`);
+                console.log(`FCM delivery skipped for rule ${trigger.ruleId}: no token for user ${trigger.userId}`);
                 return;
             }
 
-            // Send to each device
+            console.log(`FCM delivery attempted for rule ${trigger.ruleId} user ${trigger.userId} devices=${tokens.length}`);
+
+            let accepted = 0;
+            let rejected = 0;
             for (const token of tokens) {
-                await this.sendToDevice(token, trigger);
+                const result = await this.sendToDevice(token, trigger);
+                if (result === 'accepted') accepted++;
+                else rejected++;
             }
 
-            console.log(`Alert sent to ${tokens.length} devices for user ${trigger.userId} (age=${Math.round(triggerAge / 1000)}s)`);
+            if (accepted > 0) {
+                console.log(`FCM accepted for rule ${trigger.ruleId}: ${accepted} device(s), ${rejected} failed (age=${Math.round(triggerAge / 1000)}s)`);
+            } else {
+                console.error(`FCM rejected for rule ${trigger.ruleId}: 0 of ${tokens.length} devices accepted`);
+            }
         } catch (error) {
-            console.error('Error sending FCM alert:', error);
+            console.error(`FCM delivery skipped for rule ${trigger.ruleId}: error`, error);
         }
     }
 
     /**
-     * Send message to device using FCM V1 API
+     * Send message to device using FCM V1 API.
+     * Does not log the device token.
      */
-    async sendToDevice(token: string, trigger: any): Promise<void> {
+    async sendToDevice(token: string, trigger: any): Promise<'accepted' | 'rejected' | 'skipped'> {
         if (!this.projectId || this.projectId.trim() === '') {
-            console.error('FCM_PROJECT_ID is empty or not set!');
-            return;
+            console.error(`FCM delivery skipped for rule ${trigger.ruleId}: FCM_PROJECT_ID is empty`);
+            return 'skipped';
         }
 
         if (!token || token.trim() === '') {
-            console.error('FCM token is empty!');
-            return;
+            console.error(`FCM delivery skipped for rule ${trigger.ruleId}: device token is empty`);
+            return 'skipped';
         }
 
         const accessToken = await this.getAccessToken();
@@ -284,7 +309,7 @@ export class FcmService {
         // This prevents accumulation of stale notifications when device is offline
         const collapseKey = `alert_${trigger.ruleId}`;
 
-        // Build notification payload on server with UTC time
+        // Build notification payload on server with UTC time of detection
         const isWatchlistAlert = trigger.source === 'watchlist';
         
         // Format time in UTC (HH:mm UTC)
@@ -328,6 +353,7 @@ export class FcmService {
                     type: trigger.type,
                     message: trigger.message,
                     timestamp: trigger.timestamp.toString(),
+                    bar_ts: trigger.barTimestamp != null ? String(trigger.barTimestamp) : '',
                     indicator: trigger.indicator || 'rsi',
                     timeframe: trigger.timeframe || '',
                     source: trigger.source || 'custom',
@@ -374,16 +400,14 @@ export class FcmService {
 
             if (!response.ok) {
                 const errorText = await response.text();
-                console.error(`FCM V1 error: ${response.status} - ${errorText}`);
+                console.error(`FCM rejected for rule ${trigger.ruleId}: ${response.status} - ${errorText}`);
 
-                // If token is invalid (401), try to refresh
+                // OAuth token rejected. Drop KV cache before minting a new one.
                 if (response.status === 401) {
-                    console.log('Access token expired, refreshing...');
-                    this.accessToken = null; // Force refresh
-                    this.tokenExpiry = 0;
+                    console.log(`FCM delivery attempted for rule ${trigger.ruleId}: refreshing access token after 401`);
+                    await this.invalidateAccessToken();
                     const newToken = await this.getAccessToken();
 
-                    // Retry once with new token
                     const retryResponse = await fetch(endpoint, {
                         method: 'POST',
                         headers: {
@@ -395,14 +419,14 @@ export class FcmService {
 
                     if (!retryResponse.ok) {
                         const retryErrorText = await retryResponse.text();
-                        console.error(`FCM V1 retry error: ${retryResponse.status} - ${retryErrorText}`);
-                    } else {
-                        console.log(`FCM V1 message sent successfully after token refresh`);
+                        console.error(`FCM rejected for rule ${trigger.ruleId} after token refresh: ${retryResponse.status} - ${retryErrorText}`);
+                        return 'rejected';
                     }
-                    return;
+                    console.log(`FCM accepted for rule ${trigger.ruleId} after token refresh`);
+                    return 'accepted';
                 }
 
-                // If token is invalid (404), remove it
+                // If device token is invalid (404), remove it
                 if (response.status === 404) {
                     try {
                         const errorData = JSON.parse(errorText);
@@ -413,11 +437,14 @@ export class FcmService {
                         // Ignore parse errors
                     }
                 }
-            } else {
-                console.log(`FCM V1 message sent successfully to ${token.substring(0, 10)}...`);
+                return 'rejected';
             }
+
+            console.log(`FCM accepted for rule ${trigger.ruleId}`);
+            return 'accepted';
         } catch (error) {
-            console.error('Error sending FCM V1 message:', error);
+            console.error(`FCM rejected for rule ${trigger.ruleId}:`, error);
+            return 'rejected';
         }
     }
 
@@ -463,7 +490,7 @@ export class FcmService {
                 DELETE FROM device WHERE fcm_token = ?
             `).bind(token).run();
 
-            console.log(`Removed invalid token: ${token.substring(0, 10)}...`);
+            console.log(`Removed invalid FCM token for user ${device?.user_id ?? 'unknown'}`);
 
             // If this was an anonymous user, check if they have other devices
             if (device?.user_id && this.isAnonymousUser(device.user_id)) {
