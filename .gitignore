@@ -174,3 +174,13 @@ jspm_packages/
 
 # Release setup with sensitive data (passwords, fingerprints)
 RELEASE_SETUP.md
+
+# ML lab data and local env (datasets stay off git)
+ml/.venv/
+ml/.pytest_cache/
+ml/**/__pycache__/
+__pycache__/
+.pytest_cache/
+ml/data/raw/
+ml/data/processed/
+ml/**/*.parquet
