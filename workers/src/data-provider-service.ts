@@ -61,7 +61,7 @@ export class DataProviderService {
     ): Promise<{ candles: CandleData[]; provider: DataProvider }> {
         // Check cache first (always uses Yahoo format as key)
         const cached = await this.getCachedCandles(symbol, timeframe);
-        if (cached) {
+        if (cached && cached.candles.length > 0) {
             return { candles: cached.candles, provider: cached.provider };
         }
 
@@ -78,8 +78,10 @@ export class DataProviderService {
                     console.log(`DataProvider: Trying Binance for ${symbol} (${binanceSymbol})`);
                     const candles = await this.binanceService.getCandles(binanceSymbol, timeframe, options);
                     
-                    // Cache with provider info
-                    await this.setCachedCandles(symbol, timeframe, candles, 'binance');
+                    // Cache with provider info. Empty payloads are not cached.
+                    if (candles.length > 0) {
+                        await this.setCachedCandles(symbol, timeframe, candles, 'binance');
+                    }
                     
                     return { candles, provider: 'binance' };
                 } catch (error) {
@@ -94,8 +96,10 @@ export class DataProviderService {
             console.log(`DataProvider: Using Yahoo for ${symbol}`);
             const candles = await this.yahooService.getCandles(symbol, timeframe, options);
             
-            // Cache with provider info
-            await this.setCachedCandles(symbol, timeframe, candles, 'yahoo');
+            // Cache with provider info. Empty payloads are not cached.
+            if (candles.length > 0) {
+                await this.setCachedCandles(symbol, timeframe, candles, 'yahoo');
+            }
             
             return { candles, provider: 'yahoo' };
         } catch (error) {
@@ -255,7 +259,7 @@ export class DataProviderService {
     async getCachedCandles(
         symbol: string,
         timeframe: string
-    ): Promise<{ candles: CandleData[]; provider: DataProvider } | null> {
+    ): Promise<{ candles: CandleData[]; provider: DataProvider; cachedAt: number } | null> {
         try {
             const now = Date.now();
             const maxCacheAge = 60 * 1000; // 60 seconds
@@ -272,8 +276,11 @@ export class DataProviderService {
 
             if (result && (now - result.cached_at) < maxCacheAge) {
                 const candles = JSON.parse(result.candles_json) as CandleData[];
+                if (!Array.isArray(candles) || candles.length === 0) {
+                    return null;
+                }
                 const provider = (result.provider || 'yahoo') as DataProvider;
-                return { candles, provider };
+                return { candles, provider, cachedAt: result.cached_at };
             }
 
             return null;
@@ -292,6 +299,9 @@ export class DataProviderService {
         candles: CandleData[],
         provider: DataProvider
     ): Promise<void> {
+        if (!candles || candles.length === 0) {
+            return;
+        }
         try {
             const candlesJson = JSON.stringify(candles);
             const cachedAt = Date.now();

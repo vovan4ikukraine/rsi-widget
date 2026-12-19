@@ -47,7 +47,8 @@ export interface AlertTrigger {
     source?: string;         // 'watchlist' or 'custom' - for notification differentiation
     level: number;
     type: 'cross_up' | 'cross_down' | 'enter_zone' | 'exit_zone';
-    timestamp: number;
+    timestamp: number;       // When the signal was detected (cron clock)
+    barTimestamp: number;    // Open time of the candle that produced the signal
     message: string;
     // Deprecated (kept for backward compatibility)
     rsi?: number;
@@ -197,12 +198,22 @@ export class IndicatorEngine {
             // Return max of period requirement and base minimum
             const candleLimit = periodBuffer > baseMinimum ? periodBuffer : baseMinimum;
 
-            // Check cache first
+            // Check cache first. A snapshot taken before the last candle's interval
+            // ended is still forming and must not be treated as the closed bar.
             const cached = await this.dataProviderService.getCachedCandles(symbol, timeframe);
             if (cached && cached.candles.length > 0) {
-                candles = cached.candles;
-                cacheHit = true;
-                console.log(`RSI Engine: Using cached candles from D1 for ${symbol} ${timeframe} (${candles.length} candles, provider=${cached.provider})`);
+                const tfMs = getTimeframeMs(timeframe);
+                const lastCachedTs = cached.candles[cached.candles.length - 1]?.timestamp ?? 0;
+                const intervalEnd = lastCachedTs + tfMs;
+                const intervalElapsed = intervalEnd <= Date.now();
+                const cachePredatesClose = cached.cachedAt < intervalEnd;
+                if (intervalElapsed && cachePredatesClose) {
+                    console.log(`RSI Engine: Cache for ${symbol} ${timeframe} predates candle close (cached_at=${cached.cachedAt}, close_at=${intervalEnd}), refetching`);
+                } else {
+                    candles = cached.candles;
+                    cacheHit = true;
+                    console.log(`RSI Engine: Using cached candles from D1 for ${symbol} ${timeframe} (${candles.length} candles, provider=${cached.provider})`);
+                }
             }
 
             // If no cache or cache miss, fetch from provider (Binance for crypto, Yahoo otherwise)
@@ -216,7 +227,7 @@ export class IndicatorEngine {
                 } catch (error: any) {
                     // If rate limited (429), rethrow to trigger backoff in caller
                     if (error?.message?.includes('429') || error?.status === 429) {
-                        throw new Error(`Rate limited: ${symbol} ${timeframe}`);
+                        throw new Error(`429 Rate limited: ${symbol} ${timeframe}`);
                     }
                     throw error;
                 }
@@ -284,6 +295,9 @@ export class IndicatorEngine {
 
         } catch (error) {
             console.error(`Error checking ${symbol} ${timeframe}:`, error);
+            if (error instanceof Error && (error.message.includes('429') || error.message.includes('Rate limited'))) {
+                throw error;
+            }
         }
 
         return { triggers, cacheHit };
@@ -312,20 +326,32 @@ export class IndicatorEngine {
             }
 
             const currentValue = indicatorData[indicatorData.length - 1].value;
+            if (!Number.isFinite(currentValue)) {
+                console.log(`Rule ${rule.id}: indicator value is not finite, skipping state update and alert`);
+                return triggers;
+            }
+
             const isFirstCheck = state.last_indicator_value === undefined && state.last_rsi === undefined;
             const previousValue = state.last_indicator_value ?? state.last_rsi ?? indicatorData[indicatorData.length - 2].value;
-            console.log(`Rule ${rule.id} (${rule.symbol} ${rule.timeframe}) ${indicator.toUpperCase()}(${period})=${currentValue.toFixed(2)}, previous=${previousValue.toFixed(2)}, candles=${candles.length}, levels=${rule.levels}, mode=${rule.mode}, cooldown=${rule.cooldown_sec}, firstCheck=${isFirstCheck}`);
+            const previousIsFinite = Number.isFinite(previousValue);
+            const barTimestamp = candles[candles.length - 1].timestamp;
+            const detectedAt = Date.now();
+            console.log(`Rule ${rule.id} (${rule.symbol} ${rule.timeframe}) ${indicator.toUpperCase()}(${period})=${currentValue.toFixed(2)}, previous=${previousIsFinite ? previousValue.toFixed(2) : 'non-finite'}, candles=${candles.length}, levels=${rule.levels}, mode=${rule.mode}, cooldown=${rule.cooldown_sec}, firstCheck=${isFirstCheck}`);
 
             // On first check, don't send notifications - just initialize the state
-            // This prevents spam notifications when alerts are first created
-            const ruleTriggers = isFirstCheck ? [] : this.checkCrossings(
+            // This prevents spam notifications when alerts are first created.
+            // A non-finite previous value is treated the same way: store the new value, do not alert.
+            const ruleTriggers = (isFirstCheck || !previousIsFinite) ? [] : this.checkCrossings(
                 rule,
                 currentValue,
                 previousValue,
-                Date.now(),
+                detectedAt,
+                barTimestamp,
                 indicator
             );
-            if (ruleTriggers.length === 0 && !isFirstCheck) {
+            if (!isFirstCheck && !previousIsFinite) {
+                console.log(`Rule ${rule.id}: previous value is not finite, reinitializing without alert`);
+            } else if (ruleTriggers.length === 0 && !isFirstCheck) {
                 console.log(`Rule ${rule.id}: no trigger this run`);
             } else if (isFirstCheck) {
                 console.log(`Rule ${rule.id}: first check, skipping triggers to prevent spam`);
@@ -335,7 +361,7 @@ export class IndicatorEngine {
             const stateUpdates: Partial<AlertState> = {
                 last_indicator_value: currentValue,
                 last_rsi: currentValue,  // Keep for backward compatibility
-                last_bar_ts: candles[candles.length - 1].timestamp,
+                last_bar_ts: barTimestamp,
             };
 
             // Save indicator state if available (for incremental calculations)
@@ -344,16 +370,14 @@ export class IndicatorEngine {
             }
 
             if (ruleTriggers.length > 0) {
-                const currentBarTs = candles[candles.length - 1].timestamp;
-
-                // When alert_on_close is false: one fire per candle per LEVEL (lower/upper independent)
-                const useFormingCandle = !(rule as any).alert_on_close;
+                const currentBarTs = barTimestamp;
                 const isCrossMode = rule.mode === 'cross';
 
-                // Filter triggers: each level can fire only once per candle (cross mode)
-                // Zone mode: one fire per candle for the whole rule (use last_fire_bar_ts)
+                // One fire per candle per level (cross) or per candle (zone).
+                // Applies to forming candles and to alert_on_close, so a revised
+                // close of the same bar cannot emit a second event.
                 let allowedTriggers: AlertTrigger[];
-                if (useFormingCandle && isCrossMode) {
+                if (isCrossMode) {
                     allowedTriggers = ruleTriggers.filter((t) => {
                         const tsLower = state.last_fire_bar_ts_lower ?? state.last_fire_bar_ts;
                         const tsUpper = state.last_fire_bar_ts_upper ?? state.last_fire_bar_ts;
@@ -369,15 +393,13 @@ export class IndicatorEngine {
                         }
                         return true;
                     });
-                } else if (useFormingCandle && !isCrossMode) {
+                } else {
                     const sameCandleAlreadyFired =
                         state.last_fire_bar_ts !== undefined && state.last_fire_bar_ts === currentBarTs;
                     allowedTriggers = sameCandleAlreadyFired ? [] : ruleTriggers;
                     if (sameCandleAlreadyFired) {
                         console.log(`Rule ${rule.id}: same candle already fired (bar_ts=${currentBarTs}), skipping`);
                     }
-                } else {
-                    allowedTriggers = ruleTriggers;
                 }
 
                 // Cooldown: per-level for cross mode, per-rule for zone mode
@@ -412,18 +434,20 @@ export class IndicatorEngine {
                         if (hasUpper) stateUpdates.last_fire_ts_upper = now;
                     }
 
-                    if (useFormingCandle && isCrossMode) {
-                        const hasLower = allowedTriggers.some((t) => t.type === 'cross_down');
-                        const hasUpper = allowedTriggers.some((t) => t.type === 'cross_up');
-                        if (hasLower) stateUpdates.last_fire_bar_ts_lower = currentBarTs;
-                        if (hasUpper) stateUpdates.last_fire_bar_ts_upper = currentBarTs;
+                    if (isCrossMode) {
+                        const hasLowerBar = allowedTriggers.some((t) => t.type === 'cross_down');
+                        const hasUpperBar = allowedTriggers.some((t) => t.type === 'cross_up');
+                        if (hasLowerBar) stateUpdates.last_fire_bar_ts_lower = currentBarTs;
+                        if (hasUpperBar) stateUpdates.last_fire_bar_ts_upper = currentBarTs;
                         stateUpdates.last_fire_bar_ts = currentBarTs;
-                    } else if (useFormingCandle) {
+                    } else {
                         stateUpdates.last_fire_bar_ts = currentBarTs;
                     }
 
                     for (const trigger of allowedTriggers) {
+                        console.log(`Rule ${rule.id}: trigger detected side=${trigger.type} level=${trigger.level} value=${trigger.indicatorValue} bar_ts=${trigger.barTimestamp} symbol=${trigger.symbol} indicator=${trigger.indicator || 'rsi'}`);
                         await this.saveAlertEvent(rule.id, trigger);
+                        console.log(`Rule ${rule.id}: event saved ts=${trigger.timestamp} bar_ts=${trigger.barTimestamp} side=${trigger.type} symbol=${trigger.symbol} indicator=${trigger.indicator || 'rsi'}`);
                     }
                     triggers.push(...allowedTriggers);
                 }
@@ -489,6 +513,8 @@ export class IndicatorEngine {
             au = (au * (period - 1) + u) / period;
             ad = (ad * (period - 1) + d) / period;
 
+            // Period 1 keeps only the latest change, so a non-flat bar is 0 or 100.
+            // Both averages at 0 (a flat series, or a flat bar when ad is already 0) is 100.
             const rs = ad === 0 ? Infinity : au / ad;
             const rsi = 100 - (100 / (1 + rs));
             rsiValues.push(Math.max(0, Math.min(100, rsi)));
@@ -671,6 +697,7 @@ export class IndicatorEngine {
         currentValue: number,
         previousValue: number,
         timestamp: number,
+        barTimestamp: number,
         indicator: string = 'rsi'
     ): AlertTrigger[] {
         const triggers: AlertTrigger[] = [];
@@ -701,6 +728,7 @@ export class IndicatorEngine {
                         level: lowerLevel,
                         type: 'cross_down',
                         timestamp: timestamp,
+                        barTimestamp: barTimestamp,
                         message: `${indicatorName} crossed level ${lowerLevel} downward (${currentValue.toFixed(1)})`
                     });
                 }
@@ -721,6 +749,7 @@ export class IndicatorEngine {
                         level: upperLevel,
                         type: 'cross_up',
                         timestamp: timestamp,
+                        barTimestamp: barTimestamp,
                         message: `${indicatorName} crossed level ${upperLevel} upward (${currentValue.toFixed(1)})`
                     });
                 }
@@ -744,6 +773,7 @@ export class IndicatorEngine {
                     level: rule.levels[1],
                     type: 'enter_zone',
                     timestamp: timestamp,
+                    barTimestamp: barTimestamp,
                     message: `${indicatorName} entered zone ${rule.levels[0]}-${rule.levels[1]} (${currentValue.toFixed(1)})`
                 });
             }
@@ -766,6 +796,7 @@ export class IndicatorEngine {
                     level: rule.levels[1],
                     type: 'exit_zone',
                     timestamp: timestamp,
+                    barTimestamp: barTimestamp,
                     message: `${indicatorName} exited zone ${rule.levels[0]}-${rule.levels[1]} (${currentValue.toFixed(1)})`
                 });
             }
@@ -942,7 +973,7 @@ export class IndicatorEngine {
             trigger.rsi || trigger.indicatorValue,  // Keep rsi for backward compatibility
             trigger.level,
             trigger.type,
-            trigger.timestamp,
+            trigger.barTimestamp,
             trigger.symbol
         ).run();
     }

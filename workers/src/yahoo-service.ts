@@ -27,6 +27,40 @@ export interface CandleData {
     volume: number;
 }
 
+/** Finite price strictly above zero. Zero, negative, NaN and non-numbers are rejected. */
+export function isUsablePrice(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+/**
+ * Build a candle from one Yahoo quote row.
+ * Invalid open or close drops the row. High and low are left untouched when present
+ * so indicator paths that already tolerate a missing extreme keep doing so.
+ */
+export function candleFromQuote(
+    timestampSec: number,
+    open: unknown,
+    high: unknown,
+    low: unknown,
+    close: unknown,
+    volume: unknown,
+): CandleData | null {
+    if (typeof timestampSec !== 'number' || !Number.isFinite(timestampSec)) {
+        return null;
+    }
+    if (!isUsablePrice(open) || !isUsablePrice(close)) {
+        return null;
+    }
+    return {
+        timestamp: timestampSec * 1000,
+        open,
+        high: high as number,
+        low: low as number,
+        close,
+        volume: typeof volume === 'number' && Number.isFinite(volume) ? volume : 0,
+    };
+}
+
 export interface QuoteData {
     symbol: string;
     price: number;
@@ -166,18 +200,26 @@ export class YahooService {
             }
 
             const candles: CandleData[] = [];
+            let dropped = 0;
 
             for (let i = 0; i < timestamps.length; i++) {
-                if (quotes.open[i] != null && quotes.close[i] != null) {
-                    candles.push({
-                        timestamp: timestamps[i] * 1000,
-                        open: quotes.open[i],
-                        high: quotes.high[i],
-                        low: quotes.low[i],
-                        close: quotes.close[i],
-                        volume: quotes.volume[i] || 0,
-                    });
+                const candle = candleFromQuote(
+                    timestamps[i],
+                    quotes.open[i],
+                    quotes.high[i],
+                    quotes.low[i],
+                    quotes.close[i],
+                    quotes.volume?.[i]
+                );
+                if (candle) {
+                    candles.push(candle);
+                } else if (quotes.open[i] != null || quotes.close[i] != null) {
+                    dropped++;
                 }
+            }
+
+            if (dropped > 0) {
+                console.warn(`Yahoo: dropped ${dropped} candles with invalid open/close for ${symbol} ${timeframe}`);
             }
 
             // Log number of fetched candles for debugging
@@ -426,6 +468,9 @@ export class YahooService {
         candles: CandleData[],
         db: D1Database
     ): Promise<void> {
+        if (!candles || candles.length === 0) {
+            return;
+        }
         try {
             const candlesJson = JSON.stringify(candles);
             const cachedAt = Date.now();

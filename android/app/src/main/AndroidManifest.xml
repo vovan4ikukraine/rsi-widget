@@ -38,6 +38,10 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="rsi_alerts" />
+
         <!-- App Widget Provider -->
         <receiver
             android:name=".RSIWidgetProvider"

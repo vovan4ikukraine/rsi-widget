@@ -10,10 +10,12 @@ import '../widgets/indicator_chart.dart';
 import '../localization/app_localizations.dart';
 import '../services/data_sync_service.dart';
 import '../services/auth_service.dart';
+import '../services/user_service.dart';
 import '../services/alert_sync_service.dart';
 import '../services/error_service.dart';
 import '../state/app_state.dart';
 import '../widgets/indicator_selector.dart';
+import '../widgets/timeframe_dropdown.dart';
 import '../widgets/wpr_level_input_formatter.dart';
 import '../utils/context_extensions.dart';
 import '../utils/snackbar_helper.dart';
@@ -1903,9 +1905,15 @@ class _WatchlistScreenState extends State<WatchlistScreen>
         builder: (context, constraints) {
           final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
           final hasKeyboard = keyboardHeight > 0;
+          // Outer scroll would otherwise consume this inset and place it after
+          // the tall column, leaving the list viewport under the nav bar.
+          final bottomInset = hasKeyboard
+              ? 0.0
+              : MediaQuery.viewPaddingOf(context).bottom;
           
           return SingleChildScrollView(
             controller: _settingsScrollController,
+            padding: EdgeInsets.zero,
             child: Column(
               children: [
                 // Indicator selector (always at top, fixed)
@@ -2158,7 +2166,7 @@ class _WatchlistScreenState extends State<WatchlistScreen>
                         ? MediaQuery.of(context).size.height - keyboardHeight - 200
                         : constraints.maxHeight - 200,
                   ),
-                  child: _buildWatchlistList(loc),
+                  child: _buildWatchlistList(loc, bottomInset),
                 ),
                 
                 // Add padding at bottom when keyboard is open
@@ -2171,7 +2179,7 @@ class _WatchlistScreenState extends State<WatchlistScreen>
     );
   }
 
-  Widget _buildWatchlistList(AppLocalizations loc) {
+  Widget _buildWatchlistList(AppLocalizations loc, double bottomInset) {
     if (_isLoading && _watchlistItems.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -2210,7 +2218,7 @@ class _WatchlistScreenState extends State<WatchlistScreen>
               return ListView.builder(
                 key: ValueKey(
                     'watchlist_${_watchlistItems.length}'), // Key for forced update
-                padding: const EdgeInsets.only(top: 8, bottom: 16),
+                padding: EdgeInsets.only(top: 8, bottom: 16 + bottomInset),
                 itemCount: _watchlistItems.length + 1, // +1 for counter
                 itemBuilder: (context, index) {
                   // First item is the counter
@@ -2220,7 +2228,7 @@ class _WatchlistScreenState extends State<WatchlistScreen>
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          '${_watchlistItems.length}/30',
+                          '${_watchlistItems.length}/${AppConstants.watchlistLimitFor(UserService.currentUserId)}',
                           style: TextStyle(
                             fontSize: 12,
                             color: Colors.grey[600],
@@ -2624,9 +2632,8 @@ class _WatchlistScreenState extends State<WatchlistScreen>
                       style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                     const SizedBox(height: 4),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(_massAlertTimeframe),
-                      initialValue: _massAlertTimeframe,
+                    TimeframeDropdown(
+                      value: _massAlertTimeframe,
                       decoration: const InputDecoration(
                         border: OutlineInputBorder(),
                         isDense: true,
@@ -2635,16 +2642,8 @@ class _WatchlistScreenState extends State<WatchlistScreen>
                           vertical: 8,
                         ),
                       ),
-                      items: const [
-                        DropdownMenuItem(value: '1m', child: Text('1m')),
-                        DropdownMenuItem(value: '5m', child: Text('5m')),
-                        DropdownMenuItem(value: '15m', child: Text('15m')),
-                        DropdownMenuItem(value: '1h', child: Text('1h')),
-                        DropdownMenuItem(value: '4h', child: Text('4h')),
-                        DropdownMenuItem(value: '1d', child: Text('1d')),
-                      ],
                       onChanged: (value) async {
-                        if (value != null && value != _massAlertTimeframe) {
+                        if (value != _massAlertTimeframe) {
                           debugPrint('Mass alert timeframe changed from $_massAlertTimeframe to $value, enabled: $_massAlertEnabled');
                           setState(() {
                             _massAlertTimeframe = value;

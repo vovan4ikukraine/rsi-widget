@@ -22,6 +22,33 @@ export interface Env {
 
 const app = new Hono<{ Bindings: Env }>();
 
+const DEFAULT_WATCHLIST_LIMIT = 30;
+const ELEVATED_WATCHLIST_LIMIT = 100;
+const ELEVATED_WATCHLIST_USER_IDS = new Set([
+    'nYZ29LcfEoMwEhG7bUQv8ohKQyN2',
+    'T6veN0rMlIUD7HELRojHDY1DGAN2',
+    'q7AKOCRuseZ7QVPKCFn5jPL1sdD3',
+]);
+
+function watchlistLimitFor(userId: string): number {
+    return ELEVATED_WATCHLIST_USER_IDS.has(userId)
+        ? ELEVATED_WATCHLIST_LIMIT
+        : DEFAULT_WATCHLIST_LIMIT;
+}
+
+function sameLevelList(stored: string | null | undefined, next: string): boolean {
+    try {
+        const left = JSON.parse(stored || '[]');
+        const right = JSON.parse(next || '[]');
+        if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+            return false;
+        }
+        return left.every((value, index) => value === right[index]);
+    } catch {
+        return stored === next;
+    }
+}
+
 async function ensureTables(db: D1Database, env?: any) {
     await db.prepare(`
       CREATE TABLE IF NOT EXISTS device (
@@ -790,8 +817,15 @@ app.put('/alerts/:ruleId', async (c) => {
 
         // Verify that the alert belongs to the user
         const existing = await db.prepare(`
-            SELECT user_id, indicator FROM alert_rule WHERE id = ?
-        `).bind(ruleId).first<{ user_id: string; indicator: string }>();
+            SELECT user_id, indicator, period, rsi_period, timeframe, levels FROM alert_rule WHERE id = ?
+        `).bind(ruleId).first<{
+            user_id: string;
+            indicator: string;
+            period: number | null;
+            rsi_period: number | null;
+            timeframe: string;
+            levels: string;
+        }>();
 
         if (!existing) {
             return c.json({ error: 'Alert not found' }, 404);
@@ -911,6 +945,12 @@ app.put('/alerts/:ruleId', async (c) => {
             return c.json({ error: 'No valid fields to update' }, 400);
         }
 
+        const meaningChanged =
+            (updates.period !== undefined && Number(updates.period) !== Number(existing.period ?? existing.rsi_period)) ||
+            (updates.indicator !== undefined && updates.indicator !== (existing.indicator || 'rsi')) ||
+            (updates.timeframe !== undefined && updates.timeframe !== existing.timeframe) ||
+            (typeof updates.levels === 'string' && !sameLevelList(existing.levels, updates.levels));
+
         const values = Object.values(updates).filter((_, i) => {
             const key = Object.keys(updates)[i];
             return key !== 'id' && key !== 'user_id';
@@ -920,6 +960,12 @@ app.put('/alerts/:ruleId', async (c) => {
         await db.prepare(`
       UPDATE alert_rule SET ${fields} WHERE id = ?
     `).bind(...values).run();
+
+        // Next run is a first check, so a changed period or levels cannot false-cross.
+        if (meaningChanged) {
+            await db.prepare(`DELETE FROM alert_state WHERE rule_id = ?`).bind(ruleId).run();
+            console.log(`Alert state reset for rule ${ruleId} after period, indicator, timeframe, or levels change`);
+        }
 
         // Update device activity (user action)
         await updateDeviceActivity(db, userId);
@@ -1346,9 +1392,10 @@ async function cleanupInactiveAnonymousUsers(db: D1Database, env: Env): Promise<
                 return c.json({ error: 'Symbols must be an array' }, 400);
             }
 
-            // Limit watchlist size (max 30 symbols to prevent DoS)
-            if (symbols.length > 30) {
-                return c.json({ error: 'Watchlist limit exceeded: maximum 30 symbols per user' }, 400);
+            // 100 for allowlisted accounts, 30 for everyone else
+            const watchlistLimit = watchlistLimitFor(String(userId));
+            if (symbols.length > watchlistLimit) {
+                return c.json({ error: `Watchlist limit exceeded: maximum ${watchlistLimit} symbols per user` }, 400);
             }
 
             // Validate each symbol
@@ -1434,7 +1481,7 @@ async function cleanupInactiveAnonymousUsers(db: D1Database, env: Env): Promise<
                         };
                     } catch (error) {
                         // If fetching fails, return symbol without name
-                        Logger.warn(`Failed to get symbol info for ${symbol}:`, error, c.env);
+                        Logger.warn(`Failed to get symbol info for ${symbol}: ${error instanceof Error ? error.message : String(error)}`, c.env);
                         return {
                             symbol: symbol,
                             name: symbol, // Fallback to symbol itself

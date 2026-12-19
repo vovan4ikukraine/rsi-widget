@@ -17,10 +17,12 @@ import '../services/symbol_search_service.dart';
 import '../services/alert_sync_service.dart';
 import '../services/data_sync_service.dart';
 import '../services/auth_service.dart';
+import '../services/user_service.dart';
 import '../services/error_service.dart';
 import '../services/notification_service.dart';
 import '../state/app_state.dart';
 import '../widgets/indicator_selector.dart';
+import '../widgets/timeframe_dropdown.dart';
 import '../widgets/wpr_level_input_formatter.dart';
 import '../utils/context_extensions.dart';
 import '../utils/snackbar_helper.dart';
@@ -94,6 +96,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final FocusNode _lowerLevelFocusNode = FocusNode();
   final FocusNode _upperLevelFocusNode = FocusNode();
   bool _isSearchingSymbols = false;
+  bool _symbolPickerArmed = false;
+  bool _suppressSymbolOptions = false;
+  FocusNode? _symbolAutocompleteFocusNode;
+  TextEditingController? _symbolFieldController;
   late final SymbolSearchService _symbolSearchService;
   List<SymbolInfo> _popularSymbols = [];
 
@@ -259,8 +265,50 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _bindSymbolAutocompleteFocus(FocusNode focusNode) {
+    if (_symbolAutocompleteFocusNode == focusNode) return;
+    _symbolAutocompleteFocusNode
+        ?.removeListener(_onSymbolAutocompleteFocusChanged);
+    _symbolAutocompleteFocusNode = focusNode;
+    focusNode.addListener(_onSymbolAutocompleteFocusChanged);
+  }
+
+  void _onSymbolAutocompleteFocusChanged() {
+    final node = _symbolAutocompleteFocusNode;
+    if (node == null || !node.hasFocus) {
+      _symbolPickerArmed = false;
+      return;
+    }
+    if (_symbolPickerArmed) return;
+    // Pointer-down on the field runs after focus in the same event.
+    // Wait until that handler can arm the picker before rejecting focus.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!node.hasFocus || _symbolPickerArmed) return;
+      node.unfocus();
+    });
+  }
+
+  void _openSymbolPicker() {
+    _symbolPickerArmed = true;
+    final controller = _symbolFieldController;
+    if (controller == null) return;
+    final value = controller.value;
+    // RawAutocomplete reloads options only when the text changes, and it
+    // ignores a composing-only update. A temporary character forces that
+    // reload; the original value is restored before the next frame.
+    _suppressSymbolOptions = true;
+    controller.value = TextEditingValue(
+      text: '${value.text}\u200b',
+      selection: TextSelection.collapsed(offset: value.text.length + 1),
+    );
+    _suppressSymbolOptions = false;
+    controller.value = value;
+  }
+
   @override
   void dispose() {
+    _symbolAutocompleteFocusNode
+        ?.removeListener(_onSymbolAutocompleteFocusChanged);
     WidgetsBinding.instance.removeObserver(this);
     _appState?.removeListener(_onIndicatorChanged);
     // Clean up method channel handler to prevent memory leaks
@@ -866,9 +914,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 behavior: HitTestBehavior.opaque,
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 14,
+                  padding: EdgeInsets.fromLTRB(
+                    8,
+                    14,
+                    8,
+                    14 + MediaQuery.paddingOf(context).bottom,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -971,8 +1021,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                       const SizedBox(height: 4),
                       Autocomplete<SymbolInfo>(
-                    optionsBuilder: (TextEditingValue textEditingValue) async {
-                      // Check mounted before starting any async work
+                    optionsBuilder: (TextEditingValue textEditingValue) {
+                      // An unarmed field must return synchronously so a later
+                      // search cannot be overwritten by an empty future.
+                      if (!mounted || !_symbolPickerArmed || _suppressSymbolOptions) {
+                        return const Iterable<SymbolInfo>.empty();
+                      }
+                      return () async {
                       if (!mounted) {
                         return const Iterable<SymbolInfo>.empty();
                       }
@@ -1050,6 +1105,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         }
                         return const Iterable<SymbolInfo>.empty();
                       }
+                      }();
                     },
                     displayStringForOption: (SymbolInfo option) =>
                         '${option.symbol} - ${option.name}',
@@ -1073,56 +1129,64 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         });
                       }
 
-                      return TextFormField(
-                        controller: textEditingController,
-                        focusNode: focusNode,
-                        onTap: () {
-                          // When tapping on field, clear it to show popular list
-                          // This allows quick instrument selection without having to erase text
+                      _symbolFieldController = textEditingController;
+                      _bindSymbolAutocompleteFocus(focusNode);
+
+                      return Listener(
+                        onPointerDown: (_) {
+                          _symbolPickerArmed = true;
+                          // Clear on tap so the popular list opens without erasing by hand.
                           if (textEditingController.text.isNotEmpty) {
                             textEditingController.clear();
                             _symbolController.clear();
+                          } else {
+                            _openSymbolPicker();
                           }
                         },
-                        onChanged: (value) {
-                          // Update _symbolController to keep it in sync
-                          // This allows showing current symbol when not editing
-                          if (mounted && value != _symbolController.text) {
-                            _symbolController.text = value;
-                          }
-                        },
-                        onFieldSubmitted: (String value) async {
-                          if (!mounted) return;
-                          // Allow direct symbol input even if it's not in the list
-                          final trimmedValue = value.trim().toUpperCase();
-                          if (trimmedValue.isNotEmpty) {
-                            final normalized = trimmedValue.toUpperCase();
-                            _syncSymbolFieldText(normalized);
-                            if (normalized != _selectedSymbol && mounted) {
-                              await _loadIndicatorData(symbol: normalized);
+                        child: TextFormField(
+                          controller: textEditingController,
+                          focusNode: focusNode,
+                          onChanged: (value) {
+                            // Update _symbolController to keep it in sync
+                            // This allows showing current symbol when not editing
+                            if (!mounted || value.contains('\u200b')) return;
+                            if (value != _symbolController.text) {
+                              _symbolController.text = value;
                             }
-                          }
-                          // Remove focus on submit
-                          if (mounted) {
-                            focusNode.unfocus();
-                            onFieldSubmitted();
-                          }
-                        },
-                        decoration: InputDecoration(
-                          hintText: loc.t('home_symbol_hint'),
-                          border: const OutlineInputBorder(),
-                          suffixIcon: _isSearchingSymbols
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: Padding(
-                                    padding: EdgeInsets.all(12.0),
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
+                          },
+                          onFieldSubmitted: (String value) async {
+                            if (!mounted) return;
+                            // Allow direct symbol input even if it's not in the list
+                            final trimmedValue = value.trim().toUpperCase();
+                            if (trimmedValue.isNotEmpty) {
+                              final normalized = trimmedValue.toUpperCase();
+                              _syncSymbolFieldText(normalized);
+                              if (normalized != _selectedSymbol && mounted) {
+                                await _loadIndicatorData(symbol: normalized);
+                              }
+                            }
+                            // Remove focus on submit
+                            if (mounted) {
+                              focusNode.unfocus();
+                              onFieldSubmitted();
+                            }
+                          },
+                          decoration: InputDecoration(
+                            hintText: loc.t('home_symbol_hint'),
+                            border: const OutlineInputBorder(),
+                            suffixIcon: _isSearchingSymbols
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: Padding(
+                                      padding: EdgeInsets.all(12.0),
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
                                     ),
-                                  ),
-                                )
-                              : null,
+                                  )
+                                : null,
+                          ),
                         ),
                       );
                     },
@@ -1143,6 +1207,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       AutocompleteOnSelected<SymbolInfo> onSelected,
                       Iterable<SymbolInfo> options,
                     ) {
+                      if (!_symbolPickerArmed) {
+                        return const SizedBox.shrink();
+                      }
                       // Use context.loc instead of outer loc to avoid context issues
                       if (options.isEmpty) {
                         return Align(
@@ -1292,9 +1359,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         style: const TextStyle(fontSize: 12, color: Colors.grey),
                       ),
                       const SizedBox(height: 4),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey(_selectedTimeframe),
-                        initialValue: _selectedTimeframe,
+                      TimeframeDropdown(
+                        value: _selectedTimeframe,
+                        isExpanded: true,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
                         decoration: const InputDecoration(
                           border: OutlineInputBorder(),
                           isDense: true,
@@ -1303,27 +1374,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             vertical: 16,
                           ),
                         ),
-                        isExpanded: true,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: Theme.of(context).colorScheme.onSurface,
-                        ),
-                        items: const [
-                          DropdownMenuItem(value: '1m', child: Text('1m')),
-                          DropdownMenuItem(value: '5m', child: Text('5m')),
-                          DropdownMenuItem(value: '15m', child: Text('15m')),
-                          DropdownMenuItem(value: '1h', child: Text('1h')),
-                          DropdownMenuItem(value: '4h', child: Text('4h')),
-                          DropdownMenuItem(value: '1d', child: Text('1d')),
-                        ],
                         onChanged: (value) {
-                          if (value != null) {
-                            setState(() {
-                              _selectedTimeframe = value;
-                            });
-                            _saveState();
-                            _loadIndicatorData();
-                          }
+                          setState(() {
+                            _selectedTimeframe = value;
+                          });
+                          _saveState();
+                          _loadIndicatorData();
                         },
                       ),
                     ],
@@ -1886,11 +1942,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _addToWatchlist(String symbol) async {
     final loc = context.loc;
 
-    // Check watchlist limit
+    // Check watchlist limit (100 for allowlisted accounts, 30 for everyone else)
+    final watchlistLimit =
+        AppConstants.watchlistLimitFor(UserService.currentUserId);
     final allExistingItems = await _watchlistRepository.getAll();
-    if (allExistingItems.length >= AppConstants.maxWatchlistItems) {
+    if (allExistingItems.length >= watchlistLimit) {
       if (mounted) {
-        SnackBarHelper.showInfo(context, loc.t('home_watchlist_limit_reached'));
+        SnackBarHelper.showInfo(
+          context,
+          loc.t(
+            'home_watchlist_limit_reached',
+            params: {'limit': '$watchlistLimit'},
+          ),
+        );
       }
       return;
     }

@@ -92,6 +92,20 @@ class FirebaseService {
       _handleNotificationTap(message);
     });
 
+    // Token rotation must reach the server or later alerts have nowhere to go.
+    FirebaseMessaging.instance.onTokenRefresh.listen((String newToken) async {
+      try {
+        _fcmToken = newToken;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('fcm_token', newToken);
+        await _sendTokenToServer();
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('Error handling FCM token refresh: $e');
+        }
+      }
+    });
+
     // Check if app was opened from notification on startup
     _messaging!.getInitialMessage().then((RemoteMessage? message) {
       if (message != null) {
