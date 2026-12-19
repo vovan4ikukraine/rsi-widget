@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Historical Pattern Lab</title>
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <section id="login" class="login">
+    <form id="login-form">
+      <h1>Historical Pattern Lab</h1>
+      <p>Личная разметка. Будущие свечи скрыты, пока оценка не сохранена.</p>
+      <input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required />
+      <button type="submit">Войти</button>
+      <p id="login-error" class="error"></p>
+    </form>
+  </section>
+
+  <section id="app" class="app hidden">
+    <header>
+      <div class="brand">Pattern Lab</div>
+      <label>Инструмент <select id="symbol"></select></label>
+      <label>Таймфрейм <select id="timeframe"></select></label>
+      <label>Фильтр <select id="filter"></select></label>
+      <button id="prev" type="button">Предыдущий</button>
+      <button id="next" type="button">Следующий</button>
+      <button id="more" type="button">Ещё история</button>
+      <label>UTC <input id="jump" type="datetime-local" /></label>
+      <button id="jump-btn" type="button">Перейти</button>
+      <div id="progress" class="progress"></div>
+      <button id="logout" type="button">Выйти</button>
+    </header>
+    <div class="workspace">
+      <aside id="list" class="list"></aside>
+      <div class="charts">
+        <div id="banner" class="banner"></div>
+        <div id="price" class="chart price"></div>
+        <div id="rsi" class="chart sub"></div>
+        <div id="macd" class="chart sub"></div>
+        <div id="stoch" class="chart sub"></div>
+      </div>
+      <aside id="panel" class="panel"></aside>
+    </div>
+  </section>
+  <script src="/static/lightweight-charts.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -53,6 +53,53 @@ def empty_dataset() -> pd.DataFrame:
     return pd.DataFrame(columns=dataset_columns())
 
 
+def evaluate_trade(high, low, close, open_, atr_values, t: int) -> dict:
+    """Outcome of a long trade whose signal is candle `t`.
+
+    The entry is the next open. The stop and targets use only information
+    known once that open prints. Later candles are read solely to score the path.
+    """
+    horizon = config.HORIZON
+    entry_index = t + 1
+    n = len(close)
+    has_horizon = entry_index + horizon <= n
+    entry_price = float(open_[entry_index]) if entry_index < n else float("nan")
+    swing = lowest_low(low, t, config.SWING_LOOKBACK)
+    atr_t = float(atr_values[t]) if t < len(atr_values) else float("nan")
+    if swing is None or not math.isfinite(atr_t):
+        sl = float("nan")
+    else:
+        sl = stop_from_swing(swing, atr_t)
+    if math.isfinite(entry_price) and math.isfinite(sl):
+        risk = entry_price - sl
+        tp_15 = entry_price + config.TARGET_PRIMARY * risk
+        tp_2 = entry_price + config.TARGET_SECONDARY * risk
+    else:
+        risk = float("nan")
+        tp_15 = float("nan")
+        tp_2 = float("nan")
+
+    if not has_horizon:
+        result = PathResult("open", "open", None, None, None, None, None, None, None)
+    elif not math.isfinite(entry_price) or not math.isfinite(sl):
+        result = PathResult("invalid", "invalid", None, None, None, None, None, None, None)
+    else:
+        result = label_path(high, low, close, entry_index, entry_price, sl, horizon=horizon)
+
+    fields = _result_fields(result)
+    fields.update(
+        {
+            "entry_price": entry_price,
+            "swing_low": swing,
+            "sl_price": sl,
+            "risk_distance": risk,
+            "tp_1_5": tp_15,
+            "tp_2_0": tp_2,
+        }
+    )
+    return fields
+
+
 def _result_fields(result: PathResult) -> dict:
     return {
         "outcome_1_5": result.outcome_1_5,
@@ -85,36 +132,9 @@ def build_dataset(candles: pd.DataFrame, symbol: str, timeframe: str) -> pd.Data
     for t in signals:
         cluster = clusters[t]
         feats = features_at(enriched, t, timeframe)
+        trade = evaluate_trade(high, low, close, open_, atr_values, t)
         entry_index = t + 1
-        has_horizon = entry_index + config.HORIZON <= len(enriched)
-        entry_price = float(open_[entry_index]) if entry_index < len(enriched) else float("nan")
-        swing = lowest_low(low, t, config.SWING_LOOKBACK)
-        atr_t = float(atr_values[t])
-        if swing is None or not math.isfinite(atr_t):
-            sl = float("nan")
-        else:
-            sl = stop_from_swing(swing, atr_t)
-        risk = entry_price - sl if math.isfinite(entry_price) and math.isfinite(sl) else float("nan")
-        if math.isfinite(risk):
-            tp_15 = entry_price + config.TARGET_PRIMARY * risk
-            tp_2 = entry_price + config.TARGET_SECONDARY * risk
-        else:
-            tp_15 = float("nan")
-            tp_2 = float("nan")
-
-        if not has_horizon:
-            result = PathResult(
-                "open", "open", None, None, None, None, None, None, None
-            )
-        elif not math.isfinite(entry_price) or not math.isfinite(sl):
-            result = PathResult(
-                "invalid", "invalid", None, None, None, None, None, None, None
-            )
-        else:
-            result = label_path(
-                high, low, close, entry_index, entry_price, sl, horizon=config.HORIZON
-            )
-
+        entry_price = trade["entry_price"]
         row = {
             "symbol": symbol,
             "timeframe": timeframe,
@@ -124,18 +144,29 @@ def build_dataset(candles: pd.DataFrame, symbol: str, timeframe: str) -> pd.Data
             "entry_ts": int(timestamps[entry_index]) if entry_index < len(enriched) else None,
             "entry_price": entry_price,
             "signal_close": float(close[t]),
-            "swing_low": swing,
-            "sl_price": sl,
-            "risk_distance": risk,
-            "tp_1_5": tp_15,
-            "tp_2_0": tp_2,
+            "swing_low": trade["swing_low"],
+            "sl_price": trade["sl_price"],
+            "risk_distance": trade["risk_distance"],
+            "tp_1_5": trade["tp_1_5"],
+            "tp_2_0": trade["tp_2_0"],
             "overlapped": cluster["overlapped"],
             "cluster_keep": cluster["cluster_keep"],
             "cluster_id": cluster["cluster_id"],
             "regime": regime_of(feats["adx_14"], feats["ema_50_slope_sign"]),
             "manual_label": "",
         }
-        row.update(_result_fields(result))
+        for key in (
+            "outcome_1_5",
+            "outcome_2_0",
+            "y_1_5",
+            "y_2_0",
+            "reached_2r",
+            "mfe_r",
+            "mae_r",
+            "bars_to_outcome",
+            "horizon_close",
+        ):
+            row[key] = trade[key]
         row.update(feats)
         rows.append(row)
 

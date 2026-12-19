@@ -137,8 +137,56 @@ def adx(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: int = 14) 
 
 
 def bb_width(close: np.ndarray, period: int = 20, k: float = 2.0) -> np.ndarray:
+    _upper, mid, _lower = bollinger_bands(close, period, k)
+    width = (2.0 * k * pd.Series(np.asarray(close, dtype=float)).rolling(period).std(ddof=0)) / pd.Series(mid)
+    return width.replace([np.inf, -np.inf], np.nan).to_numpy()
+
+
+def bollinger_bands(
+    close: np.ndarray, period: int = 20, k: float = 2.0
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     series = pd.Series(np.asarray(close, dtype=float))
     mid = series.rolling(period).mean()
     std = series.rolling(period).std(ddof=0)
-    width = (2.0 * k * std) / mid
-    return width.replace([np.inf, -np.inf], np.nan).to_numpy()
+    upper = mid + k * std
+    lower = mid - k * std
+    return (
+        upper.replace([np.inf, -np.inf], np.nan).to_numpy(),
+        mid.replace([np.inf, -np.inf], np.nan).to_numpy(),
+        lower.replace([np.inf, -np.inf], np.nan).to_numpy(),
+    )
+
+
+def macd(
+    close: np.ndarray, fast: int = 12, slow: int = 26, signal_period: int = 9
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    line = ema(close, fast) - ema(close, slow)
+    signal = np.full(line.shape[0], np.nan)
+    finite = np.isfinite(line)
+    if int(finite.sum()) >= signal_period:
+        start = int(np.argmax(finite))
+        signal[start:] = ema(line[start:], signal_period)
+    hist = line - signal
+    return line, signal, hist
+
+
+def stochastic(
+    high: np.ndarray,
+    low: np.ndarray,
+    close: np.ndarray,
+    k_period: int = 14,
+    d_period: int = 3,
+) -> tuple[np.ndarray, np.ndarray]:
+    high = np.asarray(high, dtype=float)
+    low = np.asarray(low, dtype=float)
+    close = np.asarray(close, dtype=float)
+    k_line = np.full(close.shape[0], np.nan)
+    for i in range(k_period - 1, close.shape[0]):
+        lowest = float(np.min(low[i - k_period + 1 : i + 1]))
+        highest = float(np.max(high[i - k_period + 1 : i + 1]))
+        if highest == lowest:
+            k_line[i] = 50.0
+        else:
+            k_line[i] = 100.0 * (close[i] - lowest) / (highest - lowest)
+    d_line = pd.Series(k_line).rolling(d_period).mean().to_numpy()
+    return k_line, d_line

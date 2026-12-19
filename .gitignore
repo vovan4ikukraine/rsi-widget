@@ -183,4 +183,6 @@ __pycache__/
 .pytest_cache/
 ml/data/raw/
 ml/data/processed/
+ml/data/labels.sqlite
+ml/data/lab_token
 ml/**/*.parquet
