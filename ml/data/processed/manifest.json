@@ -1,0 +1,302 @@
+{
+  "generated_at": "2026-12-09T01:42:44.981649+00:00",
+  "parameters": {
+    "feature_set_version": "v1",
+    "rsi_period": 6,
+    "rsi_level": 20.0,
+    "lookback": 80,
+    "min_signal_index": 100,
+    "horizon": 40,
+    "sharp_drop_points": 12.0,
+    "sharp_window": 5,
+    "slope_window": 4,
+    "slope_max": -3.0,
+    "swing_lookback": 20,
+    "swing_left": 2,
+    "swing_right": 2,
+    "atr_period": 14,
+    "atr_buffer": 0.15,
+    "target_primary": 1.5,
+    "target_secondary": 2.0,
+    "cost_bps_per_side": 5.0,
+    "adx_sideways_max": 20.0,
+    "history_days": 730,
+    "symbols": [
+      "BTC-USD",
+      "ETH-USD",
+      "GC=F",
+      "SI=F",
+      "^GSPC",
+      "^DJI",
+      "^IXIC",
+      "EURUSD=X",
+      "GBPUSD=X",
+      "USDJPY=X",
+      "AUDUSD=X",
+      "USDCHF=X",
+      "USDCAD=X"
+    ]
+  },
+  "series": [
+    {
+      "symbol": "BTC-USD",
+      "timeframe": "1h",
+      "bars": 17307,
+      "first_ts": 1733788800,
+      "last_ts": 1796774400,
+      "error": null,
+      "first_iso": "2024-12-10T00:00:00+00:00",
+      "last_iso": "2026-12-09T00:00:00+00:00"
+    },
+    {
+      "symbol": "BTC-USD",
+      "timeframe": "4h",
+      "bars": 4330,
+      "first_ts": 1733788800,
+      "last_ts": 1796760000,
+      "error": null,
+      "first_iso": "2024-12-10T00:00:00+00:00",
+      "last_iso": "2026-12-08T20:00:00+00:00"
+    },
+    {
+      "symbol": "ETH-USD",
+      "timeframe": "1h",
+      "bars": 17307,
+      "first_ts": 1733788800,
+      "last_ts": 1796774400,
+      "error": null,
+      "first_iso": "2024-12-10T00:00:00+00:00",
+      "last_iso": "2026-12-09T00:00:00+00:00"
+    },
+    {
+      "symbol": "ETH-USD",
+      "timeframe": "4h",
+      "bars": 4330,
+      "first_ts": 1733788800,
+      "last_ts": 1796760000,
+      "error": null,
+      "first_iso": "2024-12-10T00:00:00+00:00",
+      "last_iso": "2026-12-08T20:00:00+00:00"
+    },
+    {
+      "symbol": "GC=F",
+      "timeframe": "1h",
+      "bars": 13778,
+      "first_ts": 1721275200,
+      "last_ts": 1796774400,
+      "error": null,
+      "first_iso": "2024-07-18T04:00:00+00:00",
+      "last_iso": "2026-12-09T00:00:00+00:00"
+    },
+    {
+      "symbol": "GC=F",
+      "timeframe": "4h",
+      "bars": 3726,
+      "first_ts": 1721275200,
+      "last_ts": 1796760000,
+      "error": null,
+      "first_iso": "2024-07-18T04:00:00+00:00",
+      "last_iso": "2026-12-08T20:00:00+00:00"
+    },
+    {
+      "symbol": "SI=F",
+      "timeframe": "1h",
+      "bars": 13774,
+      "first_ts": 1721275200,
+      "last_ts": 1796774400,
+      "error": null,
+      "first_iso": "2024-07-18T04:00:00+00:00",
+      "last_iso": "2026-12-09T00:00:00+00:00"
+    },
+    {
+      "symbol": "SI=F",
+      "timeframe": "4h",
+      "bars": 3726,
+      "first_ts": 1721275200,
+      "last_ts": 1796760000,
+      "error": null,
+      "first_iso": "2024-07-18T04:00:00+00:00",
+      "last_iso": "2026-12-08T20:00:00+00:00"
+    },
+    {
+      "symbol": "^GSPC",
+      "timeframe": "1h",
+      "bars": 5089,
+      "first_ts": 1704983400,
+      "last_ts": 1796763600,
+      "error": null,
+      "first_iso": "2024-01-11T14:30:00+00:00",
+      "last_iso": "2026-12-08T21:00:00+00:00"
+    },
+    {
+      "symbol": "^GSPC",
+      "timeframe": "4h",
+      "bars": 1689,
+      "first_ts": 1704974400,
+      "last_ts": 1796745600,
+      "error": null,
+      "first_iso": "2024-01-11T12:00:00+00:00",
+      "last_iso": "2026-12-08T16:00:00+00:00"
+    },
+    {
+      "symbol": "^DJI",
+      "timeframe": "1h",
+      "bars": 5089,
+      "first_ts": 1704983400,
+      "last_ts": 1796763600,
+      "error": null,
+      "first_iso": "2024-01-11T14:30:00+00:00",
+      "last_iso": "2026-12-08T21:00:00+00:00"
+    },
+    {
+      "symbol": "^DJI",
+      "timeframe": "4h",
+      "bars": 1689,
+      "first_ts": 1704974400,
+      "last_ts": 1796745600,
+      "error": null,
+      "first_iso": "2024-01-11T12:00:00+00:00",
+      "last_iso": "2026-12-08T16:00:00+00:00"
+    },
+    {
+      "symbol": "^IXIC",
+      "timeframe": "1h",
+      "bars": 5089,
+      "first_ts": 1704983400,
+      "last_ts": 1796763600,
+      "error": null,
+      "first_iso": "2024-01-11T14:30:00+00:00",
+      "last_iso": "2026-12-08T21:00:00+00:00"
+    },
+    {
+      "symbol": "^IXIC",
+      "timeframe": "4h",
+      "bars": 1689,
+      "first_ts": 1704974400,
+      "last_ts": 1796745600,
+      "error": null,
+      "first_iso": "2024-01-11T12:00:00+00:00",
+      "last_iso": "2026-12-08T16:00:00+00:00"
+    },
+    {
+      "symbol": "EURUSD=X",
+      "timeframe": "1h",
+      "bars": 17272,
+      "first_ts": 1708560000,
+      "last_ts": 1796774400,
+      "error": null,
+      "first_iso": "2024-02-22T00:00:00+00:00",
+      "last_iso": "2026-12-09T00:00:00+00:00"
+    },
+    {
+      "symbol": "EURUSD=X",
+      "timeframe": "4h",
+      "bars": 4453,
+      "first_ts": 1708560000,
+      "last_ts": 1796760000,
+      "error": null,
+      "first_iso": "2024-02-22T00:00:00+00:00",
+      "last_iso": "2026-12-08T20:00:00+00:00"
+    },
+    {
+      "symbol": "GBPUSD=X",
+      "timeframe": "1h",
+      "bars": 17274,
+      "first_ts": 1708560000,
+      "last_ts": 1796774400,
+      "error": null,
+      "first_iso": "2024-02-22T00:00:00+00:00",
+      "last_iso": "2026-12-09T00:00:00+00:00"
+    },
+    {
+      "symbol": "GBPUSD=X",
+      "timeframe": "4h",
+      "bars": 4453,
+      "first_ts": 1708560000,
+      "last_ts": 1796760000,
+      "error": null,
+      "first_iso": "2024-02-22T00:00:00+00:00",
+      "last_iso": "2026-12-08T20:00:00+00:00"
+    },
+    {
+      "symbol": "USDJPY=X",
+      "timeframe": "1h",
+      "bars": 17160,
+      "first_ts": 1708560000,
+      "last_ts": 1796774400,
+      "error": null,
+      "first_iso": "2024-02-22T00:00:00+00:00",
+      "last_iso": "2026-12-09T00:00:00+00:00"
+    },
+    {
+      "symbol": "USDJPY=X",
+      "timeframe": "4h",
+      "bars": 4446,
+      "first_ts": 1708560000,
+      "last_ts": 1796760000,
+      "error": null,
+      "first_iso": "2024-02-22T00:00:00+00:00",
+      "last_iso": "2026-12-08T20:00:00+00:00"
+    },
+    {
+      "symbol": "AUDUSD=X",
+      "timeframe": "1h",
+      "bars": 17341,
+      "first_ts": 1708560000,
+      "last_ts": 1796774400,
+      "error": null,
+      "first_iso": "2024-02-22T00:00:00+00:00",
+      "last_iso": "2026-12-09T00:00:00+00:00"
+    },
+    {
+      "symbol": "AUDUSD=X",
+      "timeframe": "4h",
+      "bars": 4462,
+      "first_ts": 1708560000,
+      "last_ts": 1796760000,
+      "error": null,
+      "first_iso": "2024-02-22T00:00:00+00:00",
+      "last_iso": "2026-12-08T20:00:00+00:00"
+    },
+    {
+      "symbol": "USDCHF=X",
+      "timeframe": "1h",
+      "bars": 17205,
+      "first_ts": 1708560000,
+      "last_ts": 1796774400,
+      "error": null,
+      "first_iso": "2024-02-22T00:00:00+00:00",
+      "last_iso": "2026-12-09T00:00:00+00:00"
+    },
+    {
+      "symbol": "USDCHF=X",
+      "timeframe": "4h",
+      "bars": 4454,
+      "first_ts": 1708560000,
+      "last_ts": 1796760000,
+      "error": null,
+      "first_iso": "2024-02-22T00:00:00+00:00",
+      "last_iso": "2026-12-08T20:00:00+00:00"
+    },
+    {
+      "symbol": "USDCAD=X",
+      "timeframe": "1h",
+      "bars": 17349,
+      "first_ts": 1708560000,
+      "last_ts": 1796774400,
+      "error": null,
+      "first_iso": "2024-02-22T00:00:00+00:00",
+      "last_iso": "2026-12-09T00:00:00+00:00"
+    },
+    {
+      "symbol": "USDCAD=X",
+      "timeframe": "4h",
+      "bars": 4462,
+      "first_ts": 1708560000,
+      "last_ts": 1796760000,
+      "error": null,
+      "first_iso": "2024-02-22T00:00:00+00:00",
+      "last_iso": "2026-12-08T20:00:00+00:00"
+    }
+  ]
+}
